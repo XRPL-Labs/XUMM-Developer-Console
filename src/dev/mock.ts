@@ -45,6 +45,8 @@ const apps: AppDetails[] = [
     application_no_netswitch_rld: 0,
     application_no_monetization: 0,
     payload_create_backend_only: 0,
+    payload_tx_types: '',
+    payload_tx_destinations: '',
     application_xapp_listed: 0,
     application_xapp_featured: 0,
     application_permissions_xapp_push: 0,
@@ -66,6 +68,8 @@ const apps: AppDetails[] = [
     application_shared_with: null,
     application_xapp_identifier: null,
     application_xapp_networks: [],
+    payload_tx_types: 'Payment',
+    payload_tx_destinations: 'rf1BiGeXwwQoi8Z2ueFYTEXSwuJYfV2Jpn',
   },
   {
     application_uuidv4: uuid(3, 'cccccccc'),
@@ -90,6 +94,8 @@ const apps: AppDetails[] = [
     application_no_netswitch_rld: 1,
     application_no_monetization: 1,
     payload_create_backend_only: 2,
+    payload_tx_types: 'Payment,TrustSet,NFTokenAcceptOffer',
+    payload_tx_destinations: '',
     application_xapp_listed: 1,
     application_xapp_featured: 0,
     application_permissions_xapp_push: 1,
@@ -191,6 +197,53 @@ let passkeys = [
   { id: 2, name: 'YubiKey', created: now() - 5 * 86400, last_used: null, backed_up: false, transports: ['usb'], current: false },
 ]
 
+/*
+ * The sign request permissions of an application (lib/permissions.ts): the transaction types per network, and
+ * suggestions from the last sign requests. localStorage.mockPermissions = 'old-api': an API without the setting.
+ */
+const permissionsKnown = () => localStorage.getItem('mockPermissions') !== 'old-api'
+const xrplTypes = [
+  'AMMBid', 'AMMClawback', 'AMMCreate', 'AMMDelete', 'AMMDeposit', 'AMMVote', 'AMMWithdraw', 'AccountDelete', 'AccountSet', 'Batch', 'CheckCancel', 'CheckCash',
+  'CheckCreate', 'Clawback', 'CredentialAccept', 'CredentialCreate', 'CredentialDelete', 'DIDDelete', 'DIDSet', 'DelegateSet', 'DepositPreauth', 'EscrowCancel',
+  'EscrowCreate', 'EscrowFinish', 'MPTokenAuthorize', 'MPTokenIssuanceCreate', 'MPTokenIssuanceDestroy', 'MPTokenIssuanceSet', 'NFTokenAcceptOffer', 'NFTokenBurn',
+  'NFTokenCancelOffer', 'NFTokenCreateOffer', 'NFTokenMint', 'NFTokenModify', 'OfferCancel', 'OfferCreate', 'OracleDelete', 'OracleSet', 'Payment',
+  'PaymentChannelAuthorize', 'PaymentChannelClaim', 'PaymentChannelCreate', 'PaymentChannelFund', 'PermissionedDomainDelete', 'PermissionedDomainSet', 'SetRegularKey',
+  'SignerListSet', 'TicketCreate', 'TrustSet', 'VaultClawback', 'VaultCreate', 'VaultDelete', 'VaultDeposit', 'VaultSet', 'VaultWithdraw', 'XChainAccountCreateCommit',
+  'XChainAddAccountCreateAttestation', 'XChainAddClaimAttestation', 'XChainClaim', 'XChainCommit', 'XChainCreateBridge', 'XChainCreateClaimID', 'XChainModifyBridge',
+]
+const permissionNetworks = () => [
+  { key: 'MAINNET', name: 'XRP Ledger', custom: false, types: xrplTypes },
+  { key: 'DEVNET', name: 'XRPL Devnet', custom: false, types: ['ConfidentialMPTConvert', 'ConfidentialMPTConvertBack', 'ConfidentialMPTMergeInbox', 'ConfidentialMPTSend', 'LoanBrokerSet', 'LoanSet'] },
+  {
+    key: 'XAHAU,XAHAUTESTNET',
+    name: 'Xahau, Xahau Testnet',
+    custom: false,
+    types: ['ClaimReward', 'CronSet', 'GenesisMint', 'Import', 'Invoke', 'Remit', 'SetHook', 'SetRemarks', 'URITokenBurn', 'URITokenBuy', 'URITokenCancelSellOffer', 'URITokenCreateSellOffer', 'URITokenMint'],
+  },
+  // The custom networks of the developer: the first has types of its own, the node of the second gives no answer
+  ...chains.map((c, i) => ({ key: 'CUSTOM_' + c.id, name: c.name, custom: true, chain_id: c.chain_id, types: i === 0 ? ['CronSet', 'HookStateSet', 'SponsorSet'] : [], ...(i === 0 ? {} : { unavailable: true }) })),
+]
+const listOf = (value: unknown): string[] => String(value || '').split(',').filter(Boolean)
+const permissionSuggestions = (appId: string) =>
+  appId === uuid(1, 'aaaaaaaa')
+    ? { sample: 100, types: [{ type: 'Payment', count: 55 }, { type: 'TrustSet', count: 20 }, { type: 'OfferCreate', count: 9 }, { type: 'EscrowCreate', count: 4 }], destinations: [], flexibleDestinations: true }
+    : appId === uuid(2, 'bbbbbbbb')
+      ? { sample: 74, types: [{ type: 'Payment', count: 71 }], destinations: [{ account: 'rf1BiGeXwwQoi8Z2ueFYTEXSwuJYfV2Jpn', count: 68 }, { account: 'rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH', count: 3 }], flexibleDestinations: false }
+      : { sample: 0, types: [], destinations: [], flexibleDestinations: false }
+// What a change of the lists allows more: a confirmation is needed for it. '' = nothing more.
+const permissionsWidened = (target: AppDetails | undefined, wished: { types?: unknown; destinations?: unknown }) => {
+  const more = (stored: string[], next: unknown, all: string, some: (added: string[]) => string) => {
+    if (!Array.isArray(next)) return ''
+    if (next.length === 0) return stored.length > 0 ? all : ''
+    const added = stored.length === 0 ? [] : next.filter(v => !stored.includes(v))
+    return added.length > 0 ? some(added) : ''
+  }
+  return [
+    more(listOf(target?.payload_tx_types), wished?.types, 'all transaction types', added => 'transaction types ' + added.join(', ')),
+    more(listOf(target?.payload_tx_destinations), wished?.destinations, 'all destinations', added => 'destinations ' + added.join(', ')),
+  ].filter(Boolean).join('; ')
+}
+
 const fail = (message: string, status = 400, code?: number) => Object.assign(new Error(message), { status, code, reference: uuid(9999) })
 
 /*
@@ -206,7 +259,7 @@ const fail = (message: string, status = 400, code?: number) => Object.assign(new
 const day = 86400
 const kyc = { started: false, checksAfterStart: 0, done: false, refusedOnce: false }
 const kycState = () => localStorage.getItem('mockKyc') || ''
-const kycActions = ['create-app', 'update-app', 'regenerate-secret', 'backend-only', 'add-co-owner', 'xapp-activate', 'xapp-settings', 'ext-stats-activate', 'ext-stats-grant', 'upload-logo']
+const kycActions = ['create-app', 'update-app', 'regenerate-secret', 'backend-only', 'payload-permissions', 'add-co-owner', 'xapp-activate', 'xapp-settings', 'ext-stats-activate', 'ext-stats-grant', 'upload-logo']
 const kycNeeded = () => ['required', 'expired', 'refused'].includes(kycState()) && !kyc.done
 document.addEventListener('click', e => {
   if ((e.target as Element | null)?.closest?.('a[data-kyc="start"]')) kyc.started = true
@@ -254,7 +307,21 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
     return { accounts: sharedAccounts }
   }
 
-  if (path === 'console/apps') return { applications: apps.map(a => ({ ...a })) }
+  if (path === 'console/apps') {
+    return { applications: apps.map(a => ({ ...a, ...(permissionsKnown() ? {} : { payload_tx_types: undefined, payload_tx_destinations: undefined }) })) }
+  }
+
+  if (seg[1] === 'payload-permissions') {
+    if (!permissionsKnown() || !app) throw fail('Endpoint unknown or method invalid for given endpoint', 404, 404)
+    return {
+      types: listOf(app.payload_tx_types),
+      destinations: listOf(app.payload_tx_destinations),
+      always: ['SignIn'],
+      limits: { types: 100, destinations: 100 },
+      networks: permissionNetworks(),
+      suggestions: permissionSuggestions(app.application_uuidv4),
+    }
+  }
   if (path === 'platform/rails') return rails
 
   if (seg[1] === 'passkeys') {
@@ -270,7 +337,7 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
   // 'old-api': an API that does not know the actions with a value (the action is then done without a confirmation)
   if (path === 'console/confirm') {
     const session = localStorage.getItem('mockConfirm')
-    if (session === 'old-api' && ['add-co-owner', 'change-webhook'].includes(body?.action)) throw fail('Unknown action', 400)
+    if (session === 'old-api' && ['add-co-owner', 'change-webhook', 'payload-permissions'].includes(body?.action)) throw fail('Unknown action', 400)
     if (session !== 'xaman' && session !== 'passkey') return { needed: false }
     const target = apps.find(a => a.application_uuidv4 === body?.app)
     const name = target?.application_name || ''
@@ -287,6 +354,12 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
       const url = String(body?.value || '').trim()
       if (url === '' || url === (target?.application_webhookurl || '')) return { needed: false }
       instruction = `Confirm: send the webhooks of the application "${name}" to ${new URL(url).host} (Xaman Developer Console)`
+    }
+    // The lists of the sign request permissions: no confirmation when the lists only get stricter
+    if (body?.action === 'payload-permissions') {
+      const more = permissionsWidened(target, body?.value || {})
+      if (more === '') return { needed: false }
+      instruction = `Confirm: allow more sign requests for the application "${name}": ${more} (Xaman Developer Console)`
     }
     return { needed: true, session, confirm: { challenge: 'mock', identifier: 'confirm-mock', memo: 'AB', instruction, seconds: 300 } }
   }
@@ -305,6 +378,16 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
     if (method === 'PATCH' && typeof body?.backendOnly === 'boolean') {
       if (app) app.payload_create_backend_only = body.backendOnly ? 1 : 3
       return { updated: true, credentials: { secret: null } }
+    }
+    if (method === 'PATCH' && typeof body?.payloadPermissions === 'object' && body.payloadPermissions !== null) {
+      if (!app || app.application_auth0_owner !== account) throw fail('Update app: application not found, not yours, or disabled')
+      const { types, destinations } = body.payloadPermissions as { types?: string[]; destinations?: string[] }
+      const known = permissionNetworks().flatMap(n => n.types)
+      const unknown = (types || []).find(t => !known.includes(t))
+      if (unknown) throw fail('Update app: unknown transaction type: ' + unknown)
+      if (types) app.payload_tx_types = [...new Set(types)].sort().join(',')
+      if (destinations) app.payload_tx_destinations = [...new Set(destinations)].join(',')
+      return { updated: true, uuidv4: app.application_uuidv4, credentials: { secret: null }, permissions: { types: listOf(app.payload_tx_types), destinations: listOf(app.payload_tx_destinations) } }
     }
     if (method === 'DELETE' && body?.removeApp) {
       apps.splice(apps.indexOf(app!), 1)
