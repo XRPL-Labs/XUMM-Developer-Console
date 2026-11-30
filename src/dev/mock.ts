@@ -229,7 +229,9 @@ const permissionSuggestions = (appId: string) =>
     ? { sample: 100, types: [{ type: 'Payment', count: 55 }, { type: 'TrustSet', count: 20 }, { type: 'OfferCreate', count: 9 }, { type: 'EscrowCreate', count: 4 }], destinations: [], flexibleDestinations: true }
     : appId === uuid(2, 'bbbbbbbb')
       ? { sample: 74, types: [{ type: 'Payment', count: 71 }], destinations: [{ account: 'rf1BiGeXwwQoi8Z2ueFYTEXSwuJYfV2Jpn', count: 68 }, { account: 'rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH', count: 3 }], flexibleDestinations: false }
-      : { sample: 0, types: [], destinations: [], flexibleDestinations: false }
+      : appId === uuid(3, 'cccccccc')
+        ? { sample: 12, signIn: 12, types: [], destinations: [], flexibleDestinations: false }
+        : { sample: 0, types: [], destinations: [], flexibleDestinations: false }
 // What a change of the lists allows more: a confirmation is needed for it. '' = nothing more.
 const permissionsWidened = (target: AppDetails | undefined, wished: { types?: unknown; destinations?: unknown }) => {
   const more = (stored: string[], next: unknown, all: string, some: (added: string[]) => string) => {

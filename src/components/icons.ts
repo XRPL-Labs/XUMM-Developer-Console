@@ -39,6 +39,7 @@ export {
   faPen,
   faPlus,
   faRightFromBracket,
+  faRightToBracket,
   faRotate,
   faScrewdriverWrench,
   faShieldHalved,

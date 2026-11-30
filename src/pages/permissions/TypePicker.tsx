@@ -2,7 +2,7 @@
  * The dialog to add transaction types: all types, per network, with a filter.
  * A type is allowed by its name, on every network: a network section shows where a type exists.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react'
 import type { PermissionNetwork } from '../../lib/permissions'
 import { Badge, Button, Input, cx } from '../../components/ui'
@@ -56,6 +56,13 @@ export function TypePicker({
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const q = query.trim().toLowerCase()
+
+  // The list with the sections: a button above it brings the section of a network to the top
+  const list = useRef<HTMLDivElement>(null)
+  const jumpTo = (key: string) => {
+    const section = [...(list.current?.querySelectorAll<HTMLElement>('section[data-network]') || [])].find(s => s.dataset.network === key)
+    if (list.current && section) list.current.scrollTo({ top: section.offsetTop, behavior: 'smooth' })
+  }
 
   // Per network: the types that match the filter (a filter of 3+ characters that matches the name of the network: all)
   const sections = useMemo(
@@ -125,9 +132,27 @@ export function TypePicker({
                 aria-label="Filter the transaction types"
               />
             </div>
+
+            {sections.length > 1 && (
+              <nav className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Go to a network">
+                {sections.map(({ network, shown }) => (
+                  <button
+                    key={network.key}
+                    type="button"
+                    onClick={() => jumpTo(network.key)}
+                    title={network.custom ? `Your custom network${network.chain_id !== undefined ? ` · chain id ${network.chain_id}` : ''}` : undefined}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium whitespace-nowrap text-fg-2 shadow-sm transition outline-none hover:bg-surface-3 hover:text-fg focus-visible:ring-4 focus-visible:ring-[var(--ring)]"
+                  >
+                    <Icon icon={network.custom ? faFlask : faNetworkWired} className={cx('text-[11px]', network.custom ? 'text-violet-600 dark:text-violet-400' : 'text-muted')} />
+                    {network.name}
+                    <span className="tabular text-muted">{shown.length}</span>
+                  </button>
+                ))}
+              </nav>
+            )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {sections.length === 0 ? (
               <div className="px-6 py-12 text-center text-[13px] text-muted">
                 No transaction type matches <q className="font-mono text-fg-2">{query.trim()}</q>.
@@ -137,7 +162,7 @@ export function TypePicker({
                 const free = selectable(shown)
                 const allPicked = free.length > 0 && free.every(t => picked.includes(t))
                 return (
-                  <section key={network.key}>
+                  <section key={network.key} data-network={network.key}>
                     <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line bg-surface-2/95 px-5 py-2 backdrop-blur">
                       <Icon icon={network.custom ? faFlask : faNetworkWired} className={cx('text-[13px]', network.custom ? 'text-violet-600 dark:text-violet-400' : 'text-muted')} />
                       <h3 className="text-[13px] font-semibold text-fg">{network.name}</h3>

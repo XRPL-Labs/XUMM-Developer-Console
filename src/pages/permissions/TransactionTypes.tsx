@@ -6,7 +6,7 @@ import type { PermissionInfo } from '../../lib/permissions'
 import { sameList } from '../../lib/permissions'
 import { toast } from '../../lib/toast'
 import { Alert, Button, Card, CardBody, CardHeader, Code, Spinner } from '../../components/ui'
-import { Icon, faFloppyDisk, faListCheck, faPlus, faXmark } from '../../components/icons'
+import { Icon, faFloppyDisk, faListCheck, faPlus, faRightToBracket, faXmark } from '../../components/icons'
 import { QuickAdd } from './QuickAdd'
 import { TypePicker } from './TypePicker'
 
@@ -34,8 +34,14 @@ export function TransactionTypes({
   const always = info?.always || []
   const max = info?.limits.types ?? 100
 
+  // Sign in only: a list with only the type that is always allowed. An empty list is every type, so an application
+  // that only does sign in needs this entry to say so.
+  const signInType = always[0]
+  const signInOnly = selected.length > 0 && selected.every(t => always.includes(t))
+
   const add = (types: string[]) => {
-    const next = [...selected]
+    // A real type in the list: the sign in entry is not needed any more (sign in stays allowed)
+    const next = selected.filter(t => !always.includes(t))
     for (const type of types) {
       if (next.includes(type) || always.includes(type)) continue
       if (next.length >= max) {
@@ -72,6 +78,11 @@ export function TransactionTypes({
             name of your application. Add the types your application uses.
           </Alert>
         )}
+        {signInOnly && (
+          <Alert tone="info" title="Sign in only" className="mb-4">
+            This application can only request a sign in. A sign request for a transaction of any type is refused.
+          </Alert>
+        )}
 
         <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2 py-1.5 shadow-sm">
           {selected.length === 0 && <span className="px-1 text-[13px] text-faint">No types in the list: every type is allowed.</span>}
@@ -102,13 +113,31 @@ export function TransactionTypes({
           </p>
         )}
 
-        <QuickAdd sample={info?.suggestions.sample || 0} items={suggestions.map(s => ({ key: s.type, label: s.type, count: s.count }))} onAdd={add} />
+        <QuickAdd sample={info?.suggestions.sample || 0} items={signInOnly ? [] : suggestions.map(s => ({ key: s.type, label: s.type, count: s.count }))} onAdd={add} />
+
+        {/* The last sign requests are all a sign in: offer sign in only */}
+        {selected.length === 0 && signInType && info && info.suggestions.sample > 0 && info.suggestions.types.length === 0 && info.suggestions.signIn > 0 && (
+          <p className="mt-3 text-xs text-muted">
+            Your last {info.suggestions.sample === 1 ? 'sign request is a sign in' : `${info.suggestions.sample} sign requests are all a sign in`}. If your application only signs users in:{' '}
+            <button type="button" className="link" onClick={() => setSelected([signInType])}>
+              allow sign in only
+            </button>
+            .
+          </p>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <Button icon={faPlus} disabled={!info} onClick={() => setPicker(true)}>
-            Add
-            {loading && <Spinner className="size-3" />}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button icon={faPlus} disabled={!info} onClick={() => setPicker(true)}>
+              Add
+              {loading && <Spinner className="size-3" />}
+            </Button>
+            {selected.length === 0 && signInType && (
+              <Button icon={faRightToBracket} onClick={() => setSelected([signInType])}>
+                Sign in only
+              </Button>
+            )}
+          </div>
           <Button variant="primary" icon={faFloppyDisk} disabled={!changed} loading={saving} onClick={persist}>
             Save
           </Button>
