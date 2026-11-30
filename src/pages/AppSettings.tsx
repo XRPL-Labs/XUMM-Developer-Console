@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { api, errorRef } from '../lib/api'
 import { confirmInXaman, refusalOf } from '../lib/confirm'
 import { withKyc } from '../lib/kyc'
-import { destinationsOf, typesOf } from '../lib/permissions'
+import { destinationsOf, fetchPermissionInfo, typesOf } from '../lib/permissions'
 import { appPath, useSelectedApp } from '../lib/routes'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -39,6 +39,13 @@ export function AppSettings() {
   const navigate = useNavigate()
   const [newSecret, setNewSecret] = useState('')
   const [savingBackendOnly, setSavingBackendOnly] = useState(false)
+
+  // The owner can go to the Permissions page from here: its data (the types per network, the suggestions) is asked
+  // ahead, so that page is ready when it opens. Only when the API knows the setting.
+  const ownedAppId = app && isOwner && app.details.payload_tx_types !== undefined ? app.details.application_uuidv4 : ''
+  useEffect(() => {
+    if (ownedAppId) void fetchPermissionInfo(ownedAppId).catch(() => {})
+  }, [ownedAppId])
 
   if (!app) return null
   const appId = app.details.application_uuidv4

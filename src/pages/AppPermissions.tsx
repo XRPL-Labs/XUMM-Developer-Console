@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorRef } from '../lib/api'
 import { confirmInXaman, refusalOf } from '../lib/confirm'
 import { withKyc } from '../lib/kyc'
-import { destinationsOf, fetchPermissionInfo, savePermissions, typesOf, type PermissionInfo, type PermissionLists } from '../lib/permissions'
+import { cachedPermissionInfo, destinationsOf, fetchPermissionInfo, savePermissions, typesOf, type PermissionInfo, type PermissionLists } from '../lib/permissions'
 import { useSelectedApp } from '../lib/routes'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -28,14 +28,15 @@ export function AppPermissions() {
   const known = savedTypes !== undefined || savedDestinations !== undefined
 
   // The types per network and the suggestions. 'none': an API without the route
-  const [info, setInfo] = useState<PermissionInfo | 'none' | null>(null)
+  // An answer of earlier in this visit is shown at once (the types per network change rarely); the new answer replaces it
+  const [info, setInfo] = useState<PermissionInfo | 'none' | null>(() => cachedPermissionInfo(appId))
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!appId || !isOwner || !known) return
     let current = true
-    setInfo(null)
+    setInfo(cachedPermissionInfo(appId))
     setLoadError(false)
     fetchPermissionInfo(appId)
       .then(result => {
