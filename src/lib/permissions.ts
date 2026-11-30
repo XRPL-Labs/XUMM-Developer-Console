@@ -62,8 +62,28 @@ export const sameList = (a: string[], b: string[]) => [...a].sort().join(',') ==
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v !== '') : [])
 
+// The last answer per application, for this visit of the console: the page shows it at once and asks again
+const lastInfo = new Map<string, PermissionInfo>()
+export const cachedPermissionInfo = (appId: string): PermissionInfo | null => lastInfo.get(appId) || null
+
+// One request per application at a time (the Settings page asks ahead, the Permissions page asks too)
+const asking = new Map<string, Promise<PermissionInfo | null>>()
+
 // What the page needs to change the lists. null: an API without the route (the lists can not be changed here).
-export const fetchPermissionInfo = async (appId: string): Promise<PermissionInfo | null> => {
+export const fetchPermissionInfo = (appId: string): Promise<PermissionInfo | null> => {
+  const running = asking.get(appId)
+  if (running) return running
+  const request = loadPermissionInfo(appId)
+    .then(info => {
+      if (info) lastInfo.set(appId, info)
+      return info
+    })
+    .finally(() => asking.delete(appId))
+  asking.set(appId, request)
+  return request
+}
+
+const loadPermissionInfo = async (appId: string): Promise<PermissionInfo | null> => {
   let data: any
   try {
     data = await api('GET', 'console/payload-permissions/' + appId, undefined, { noCache: true })
