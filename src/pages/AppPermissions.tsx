@@ -1,104 +1,88 @@
-import { useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
-import { isValidClassicAddress } from 'ripple-address-codec'
-import { api, errorRef } from '../lib/api'
+import { useEffect, useState } from 'react'
+import { errorRef } from '../lib/api'
 import { confirmInXaman, refusalOf } from '../lib/confirm'
 import { withKyc } from '../lib/kyc'
+import { destinationsOf, fetchPermissionInfo, savePermissions, typesOf, type PermissionInfo, type PermissionLists } from '../lib/permissions'
 import { useSelectedApp } from '../lib/routes'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { SharedAccessAlert } from './shared'
-import { Button, Card, CardBody, Code, Page, PageHeader, cx } from '../components/ui'
-import { Icon, faFloppyDisk, faUsers, faXmark } from '../components/icons'
+import { AuthorisedAccounts } from './permissions/AuthorisedAccounts'
+import { Destinations } from './permissions/Destinations'
+import { TransactionTypes } from './permissions/TransactionTypes'
+import { Alert, Button, Page, PageHeader } from '../components/ui'
+import { faRotate, faUsers } from '../components/icons'
 
-const sharedWith = (value: unknown): string[] => (typeof value === 'string' && value !== '' ? value.split(',') : [])
-
+/**
+ * The permissions of an application (the owner only):
+ * - the transaction types it can request, and the destinations of its sign requests (lib/permissions.ts)
+ * - the accounts that can manage it in the console
+ */
 export function AppPermissions() {
   const { app, appId, isOwner } = useSelectedApp()
-  const knownAccounts = useStore(s => s.sharedAccounts)
   const patchAppDetails = useStore(s => s.patchAppDetails)
 
-  const [selected, setSelected] = useState<string[]>(() => sharedWith(app?.details.application_shared_with))
-  const [saved, setSaved] = useState<string[]>(selected)
-  const [text, setText] = useState('')
-  const [focused, setFocused] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
+  // The stored lists. undefined: the API does not know the setting (the card is not shown)
+  const savedTypes = app ? typesOf(app.details) : undefined
+  const savedDestinations = app ? destinationsOf(app.details) : undefined
+  const known = savedTypes !== undefined || savedDestinations !== undefined
 
-  const changed = [...selected].sort().join('') !== [...saved].sort().join('')
+  // The types per network and the suggestions. 'none': an API without the route
+  const [info, setInfo] = useState<PermissionInfo | 'none' | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
-  // Accounts of the other applications of the user: suggestions
-  const suggestions = useMemo(
-    () => knownAccounts.filter(a => !selected.includes(a) && a.toLowerCase().includes(text.trim().toLowerCase())),
-    [knownAccounts, selected, text],
-  )
+  useEffect(() => {
+    if (!appId || !isOwner || !known) return
+    let current = true
+    setInfo(null)
+    setLoadError(false)
+    fetchPermissionInfo(appId)
+      .then(result => {
+        if (!current) return
+        setInfo(result || 'none')
+        // The lists of this moment (the application list can be older)
+        if (result) {
+          const details = useStore.getState().applications[appId]?.details
+          patchAppDetails(appId, {
+            ...(details?.payload_tx_types !== undefined ? { payload_tx_types: result.types.join(',') } : {}),
+            ...(details?.payload_tx_destinations !== undefined ? { payload_tx_destinations: result.destinations.join(',') } : {}),
+          })
+        }
+      })
+      .catch(() => current && setLoadError(true))
+    return () => {
+      current = false
+    }
+  }, [appId, isOwner, known, attempt, patchAppDetails])
 
   if (!app) return null
 
-  const add = (raw: string) => {
-    const accounts = raw
-      .split(/[,\s]+/)
-      .map(a => a.trim())
-      .filter(Boolean)
+  const catalog = info && info !== 'none' ? info : null
+  const available = known && info !== 'none'
 
-    const next = [...selected]
-    for (const account of accounts) {
-      if (!isValidClassicAddress(account)) {
-        toast.error(
-          'Invalid r-address entered',
-          <>
-            <q>
-              <Code>{account}</Code>
-            </q>
-            <br />
-            Check for typos, white space, etc. Addresses are case sensitive.
-          </>,
-        )
-      } else if (!next.includes(account)) {
-        next.push(account)
-      }
-    }
-    setSelected(next)
-    setText('')
-  }
-
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if ((e.key === 'Enter' || e.key === ',' || e.key === 'Tab') && text.trim() !== '') {
-      e.preventDefault()
-      add(text)
-    } else if (e.key === 'Backspace' && text === '' && selected.length > 0) {
-      setSelected(selected.slice(0, -1))
-    }
-  }
-
-  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
-    const pasted = e.clipboardData.getData('text')
-    if (/[,\s]/.test(pasted.trim())) {
-      e.preventDefault()
-      add(text + pasted)
-    }
-  }
-
-  const persist = async () => {
-    setSaving(true)
+  // Saves one list. To allow more (a type or a destination more, or an empty list) is confirmed in Xaman: the API
+  // decides, from the wished lists.
+  const save = async (lists: Partial<PermissionLists>, what: string): Promise<boolean> => {
+    let done = false
     try {
-      const added = selected.filter(account => !saved.includes(account))
-      const save = async () => {
-        // Access for one more account is a dangerous action: confirmed in Xaman (null: cancelled)
-        const confirm = added.length > 0 ? await confirmInXaman('add-co-owner', `Give ${added.length === 1 ? added[0] : added.length + ' accounts'} access to ${app.name}`, appId, selected) : undefined
+      // A change of the application: the account needs a KYC
+      await withKyc('payload-permissions', async () => {
+        const wished: PermissionLists = { types: lists.types ?? savedTypes ?? [], destinations: lists.destinations ?? savedDestinations ?? [] }
+        const confirm = await confirmInXaman('payload-permissions', `Change the allowed ${what} of ${app.name}`, appId, wished)
         if (confirm === null) return
-        await api('POST', 'console/known-shared-accounts', { app: appId, sharedWith: selected, ...(confirm ? { confirm } : {}) })
-        setSaved([...selected])
-        patchAppDetails(appId, { application_shared_with: selected.join(',') })
-        toast.success('Permissions saved')
-      }
-      // Access for one more account: the account that is signed in needs a KYC. To take access away needs none.
-      if (added.length > 0) await withKyc('add-co-owner', save)
-      else await save()
+        const stored = await savePermissions(appId, lists, confirm)
+        patchAppDetails(appId, {
+          ...(stored.types ? { payload_tx_types: stored.types.join(',') } : {}),
+          ...(stored.destinations ? { payload_tx_destinations: stored.destinations.join(',') } : {}),
+        })
+        toast.success(`Allowed ${what} saved`)
+        done = true
+      })
     } catch (e) {
-      toast.error('Error saving the permissions' + errorRef(e), refusalOf(e) || undefined)
-    } finally {
-      setSaving(false)
+      toast.error(`Error saving the ${what}` + errorRef(e), refusalOf(e) || undefined)
     }
+    return done
   }
 
   return (
@@ -114,88 +98,39 @@ export function AppPermissions() {
           </p>
         </>
       ) : (
-        <Card>
-          <CardBody>
-            <p className="mb-4 text-fg-2">
-              Enter one or more r-addresses allowed to manage this application. The account owner <b>will not</b> receive an invitation/notification: it is up to you to
-              inform the account owner.
-            </p>
-
-            <div className="relative">
-              <div
-                className={cx(
-                  'flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2 py-1.5 shadow-sm',
-                  focused && 'border-brand-500 ring-4 ring-[var(--ring)]',
-                )}
-                onClick={() => input.current?.focus()}
-              >
-                {selected.map(account => (
-                  <span key={account} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-2 py-0.5 pr-1 pl-2 font-mono text-[12px] font-medium text-fg-2">
-                    {account}
-                    <button
-                      type="button"
-                      className="rounded p-0.5 text-muted hover:bg-surface-3 hover:text-fg"
-                      aria-label={`Remove ${account}`}
-                      onClick={e => {
-                        e.stopPropagation()
-                        setSelected(selected.filter(a => a !== account))
-                      }}
-                    >
-                      <Icon icon={faXmark} className="text-[10px]" />
-                    </button>
-                  </span>
-                ))}
-                <input
-                  ref={input}
-                  value={text}
-                  onChange={e => setText(e.target.value)}
-                  onKeyDown={onKeyDown}
-                  onPaste={onPaste}
-                  onFocus={() => setFocused(true)}
-                  onBlur={() => {
-                    setFocused(false)
-                    if (text.trim() !== '') add(text)
-                  }}
-                  placeholder={selected.length === 0 ? 'Enter any (signed in) r-address allowed to manage this application.' : ''}
-                  className="min-w-40 flex-1 bg-transparent px-1 py-1 font-mono text-[13px] text-fg outline-none placeholder:font-sans placeholder:text-faint max-lg:text-base"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-                {selected.length > 0 && (
-                  <button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-3 hover:text-fg" aria-label="Clear all" title="Clear all" onClick={() => setSelected([])}>
-                    <Icon icon={faXmark} />
-                  </button>
-                )}
-              </div>
-
-              {focused && suggestions.length > 0 && (
-                <ul className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg">
-                  {suggestions.map(account => (
-                    <li key={account}>
-                      <button
-                        type="button"
-                        className="flex w-full rounded-lg px-2.5 py-2 text-left font-mono text-[12.5px] text-fg-2 hover:bg-surface-3 hover:text-fg"
-                        // Before the blur of the input: the list is gone by the time of a click
-                        onMouseDown={e => {
-                          e.preventDefault()
-                          add(account)
-                        }}
-                      >
-                        {account}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="mt-4 flex justify-end">
-              <Button variant="primary" icon={faFloppyDisk} disabled={!changed} loading={saving} onClick={persist}>
-                Save
+        <>
+          {available && loadError && (
+            <Alert tone="danger" title="Could not load the transaction types and suggestions" className="mb-4">
+              <Button size="sm" icon={faRotate} className="mt-1" onClick={() => setAttempt(attempt + 1)}>
+                Try again
               </Button>
-            </div>
-          </CardBody>
-        </Card>
+            </Alert>
+          )}
+
+          {/* A card starts again from the stored list when that list changes (a save, or a newer list of the API) */}
+          {available && savedTypes !== undefined && (
+            <TransactionTypes
+              key={appId + ':types:' + savedTypes.join(',')}
+              saved={savedTypes}
+              info={catalog}
+              loading={!catalog && !loadError}
+              onSave={types => save({ types }, 'transaction types')}
+              className="mb-6"
+            />
+          )}
+
+          {available && savedDestinations !== undefined && (
+            <Destinations
+              key={appId + ':destinations:' + savedDestinations.join(',')}
+              saved={savedDestinations}
+              info={catalog}
+              onSave={destinations => save({ destinations }, 'destinations')}
+              className="mb-6"
+            />
+          )}
+
+          <AuthorisedAccounts key={appId} app={app} appId={appId} />
+        </>
       )}
     </Page>
   )

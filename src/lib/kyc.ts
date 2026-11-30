@@ -46,6 +46,7 @@ export type KycAction =
   | 'update-app'
   | 'regenerate-secret'
   | 'backend-only'
+  | 'payload-permissions'
   | 'add-co-owner'
   | 'xapp-activate'
   | 'xapp-settings'

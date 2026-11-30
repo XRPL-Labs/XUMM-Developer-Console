@@ -1,15 +1,36 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { api, errorRef } from '../lib/api'
 import { confirmInXaman, refusalOf } from '../lib/confirm'
 import { withKyc } from '../lib/kyc'
-import { useSelectedApp } from '../lib/routes'
+import { destinationsOf, typesOf } from '../lib/permissions'
+import { appPath, useSelectedApp } from '../lib/routes'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { AppForm } from './AppForm'
 import { SharedAccessAlert } from './shared'
-import { Card, CardBody, CardHeader, Code, Confirm, CopyButton, Page, PageHeader, Row, Toggle, cx } from '../components/ui'
-import { faCubes, faGear, faRotate, faShieldHalved, faTrash } from '../components/icons'
+import { Badge, Button, Card, CardBody, CardHeader, Code, Confirm, CopyButton, Page, PageHeader, Row, Toggle, cx } from '../components/ui'
+import { faCubes, faGear, faPen, faRotate, faShieldHalved, faTrash, faTriangleExclamation } from '../components/icons'
+
+// A read only list of labels, with a link to the page where the owner changes it. More than `max` labels: the rest as a number.
+function AllowedList({ values, max, empty, onEdit }: { values: string[]; max: number; empty: ReactNode; onEdit?: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {values.length === 0 && empty}
+        {values.slice(0, max).map(value => (
+          <Code key={value}>{value}</Code>
+        ))}
+        {values.length > max && <span className="text-xs text-muted">and {values.length - max} more</span>}
+      </div>
+      {onEdit && (
+        <Button size="sm" icon={faPen} onClick={onEdit}>
+          Edit
+        </Button>
+      )}
+    </div>
+  )
+}
 
 export function AppSettings() {
   const { app, isOwner } = useSelectedApp()
@@ -27,6 +48,12 @@ export function AppSettings() {
   const backendOnlyValue = app.details.payload_create_backend_only
   const backendOnlyKnown = backendOnlyValue !== undefined && backendOnlyValue !== null
   const backendOnly = backendOnlyValue === 1 || backendOnlyValue === 2
+
+  // The transaction types and the destinations the application can request (empty: all). The owner changes them on
+  // the Permissions page. Not in the details: the API does not know the setting
+  const allowedTypes = typesOf(app.details)
+  const allowedDestinations = destinationsOf(app.details)
+  const editPermissions = isOwner ? () => navigate(appPath(appId, 'permissions')) : undefined
 
   const setBackendOnly = async (on: boolean) => {
     setSavingBackendOnly(true)
@@ -139,6 +166,25 @@ export function AppSettings() {
                   </>
                 }
               />
+            </Row>
+          )}
+          {allowedTypes !== undefined && (
+            <Row label="Allowed transaction types" hint="Sign requests of another type are refused.">
+              <AllowedList
+                values={allowedTypes}
+                max={16}
+                empty={
+                  <Badge tone="amber" icon={faTriangleExclamation}>
+                    All transaction types
+                  </Badge>
+                }
+                onEdit={editPermissions}
+              />
+            </Row>
+          )}
+          {allowedDestinations !== undefined && (
+            <Row label="Allowed destinations" hint="For sign requests with a Destination.">
+              <AllowedList values={allowedDestinations} max={6} empty={<Badge>All destinations</Badge>} onEdit={editPermissions} />
             </Row>
           )}
         </div>

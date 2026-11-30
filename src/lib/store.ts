@@ -28,6 +28,12 @@ export type AppDetails = {
   // Backend payload creation only: 0 not set, 1 on (developer), 2 on (automatic), 3 off (developer).
   // Not there: the API does not know the setting (yet)
   payload_create_backend_only?: number | null
+  // The transaction types the application can request, comma separated. Empty: all types.
+  // Not there: the API does not know the setting (yet)
+  payload_tx_types?: string | null
+  // The accounts (r-addresses) a sign request can have as Destination, comma separated. Empty: all destinations.
+  // Not there: the API does not know the setting (yet)
+  payload_tx_destinations?: string | null
   [key: string]: unknown
 }
 
