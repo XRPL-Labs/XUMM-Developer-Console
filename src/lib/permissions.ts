@@ -1,6 +1,7 @@
 /**
  * The sign request permissions of an application: the transaction types it can request, and the accounts a sign
  * request can have as Destination. An empty list: no limit (all types / all destinations).
+ * A sign in (SignIn) is always allowed. A type list with only SignIn: sign in only, every transaction type is refused.
  *
  * The lists come with the application (GET console/apps, comma separated). GET console/payload-permissions/{app}
  * adds what the page needs to change them: the transaction types per network, and suggestions from the last sign
@@ -25,6 +26,8 @@ export type PermissionNetwork = {
 export type PermissionSuggestions = {
   // The number of sign requests that was read (the last ones). 0: none
   sample: number
+  // How many of them are a sign in (SignIn is not in `types`: it is always allowed)
+  signIn: number
   types: { type: string; count: number }[]
   destinations: { account: string; count: number }[]
   // Too many different destinations: no suggestion
@@ -88,6 +91,7 @@ export const fetchPermissionInfo = async (appId: string): Promise<PermissionInfo
       })),
     suggestions: {
       sample: Number(suggestions.sample) || 0,
+      signIn: Number(suggestions.signIn) || 0,
       types: (Array.isArray(suggestions.types) ? suggestions.types : []).filter((s: any) => typeof s?.type === 'string'),
       destinations: (Array.isArray(suggestions.destinations) ? suggestions.destinations : []).filter((s: any) => typeof s?.account === 'string'),
       flexibleDestinations: !!suggestions.flexibleDestinations,
