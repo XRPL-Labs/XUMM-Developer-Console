@@ -70,8 +70,12 @@ export function KycNeeded() {
                   ) : null}
                 </p>
                 <p>
-                  The KYC has a one-time fee. You pay it in the Xaman app, which shows the amount first.
-                  {days > 0 && <> The KYC is valid for {kycPeriod(days)} for the Developer Console.</>}
+                  The KYC has a fee. You pay it in the Xaman app, which shows the amount first.
+                  {days > 0 ? (
+                    <> The KYC is valid for {kycPeriod(days)} for the Developer Console. After that you need a new KYC, and you pay the fee again.</>
+                  ) : (
+                    <> You pay the fee for each KYC.</>
+                  )}
                 </p>
                 <div className="flex gap-2.5 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-xs">
                   <Icon icon={faShieldHalved} className="mt-0.5 shrink-0 text-muted" />
