@@ -456,7 +456,12 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
     }
   }
 
+  // Custom nodes. localStorage.mockChains = 'no-phone': a session for which the API knows no phone.
   if (seg[1] === 'chains') {
+    if (localStorage.getItem('mockChains') === 'no-phone') {
+      if (method === 'GET') return { device: false, chains: [] }
+      throw fail('No phone is known for this session: sign in with Xaman to manage custom nodes', 400)
+    }
     if (method === 'POST') {
       chains = [{ id: Math.max(0, ...chains.map(c => c.id)) + 1, chain_id: body.chain_id, color: 'FF00AA88', name: body.name, native_asset: body.native_asset, reserve_account: 1, reserve_object: 0.2, websocket: body.endpoint }, ...chains]
       return { added: true }
@@ -465,7 +470,7 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
       chains = chains.filter(c => c.id !== body.id)
       return { removed: true }
     }
-    return { chains }
+    return { device: true, chains }
   }
 
   if (seg[1] === 'docs-jwt') return { finalUrl: 'https://xumm.readme.io/reference' }

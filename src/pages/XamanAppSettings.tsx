@@ -1,13 +1,18 @@
 /**
- * Settings of the Xaman app of the user (the device the user signed in with): custom nodes.
+ * Settings of the Xaman app of the user: custom nodes. They belong to a phone: the phone of the Sign in with Xaman of
+ * this session, or the phone that confirmed the passkey of this session. The page always says which phone it shows.
+ * When the API knows no phone for the session (`device: false`), the page says so and offers Sign in with Xaman: never
+ * an empty list without the reason.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorRef } from '../lib/api'
+import { signInWithXamanToo } from '../lib/auth'
+import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { isPrivateHost } from '../lib/validate'
 import { fetchNetworkInfo, type NetworkInfo } from '../lib/xrpl-node'
 import { Alert, Button, Card, CardBody, CardHeader, Confirm, EmptyState, Field, Input, Page, PageHeader, Skeleton, Spinner } from '../components/ui'
-import { faNetworkWired, faPlus, faTrash } from '../components/icons'
+import { faMobileScreen, faNetworkWired, faPlus, faTrash } from '../components/icons'
 
 type Chain = {
   id: number
@@ -39,6 +44,10 @@ const websocketUrlError = (wsUrl: string): string => {
 export function XamanAppSettings() {
   const [loaded, setLoaded] = useState(false)
   const [chains, setChains] = useState<Chain[]>([])
+  // The API knows no phone for this session: there is no list to show and no node can be added
+  const [noPhone, setNoPhone] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const passkeySession = useStore(s => !!s.user?.passkey)
 
   const [name, setName] = useState('')
   const [endpoint, setEndpoint] = useState('')
@@ -56,6 +65,7 @@ export function XamanAppSettings() {
     try {
       const response = await api('GET', 'console/chains')
       setChains(response?.chains || [])
+      setNoPhone(response?.device === false)
     } catch (e) {
       toast.error('Error fetching your custom nodes' + errorRef(e))
     }
@@ -65,6 +75,22 @@ export function XamanAppSettings() {
   useEffect(() => {
     void fetchChains()
   }, [])
+
+  // Sign in with Xaman (it replaces a passkey session): the phone that signs is the phone of the session
+  const signInWithXaman = async () => {
+    if (signingIn) return
+    setSigningIn(true)
+    try {
+      if (await signInWithXamanToo()) {
+        setLoaded(false)
+        await fetchChains()
+      }
+    } catch (e) {
+      toast.error('Could not Sign in with Xaman' + errorRef(e))
+    } finally {
+      setSigningIn(false)
+    }
+  }
 
   // Once per endpoint
   const probe = (wsUrl: string): Promise<NetworkInfo> => {
@@ -177,6 +203,14 @@ export function XamanAppSettings() {
             You can add custom nodes, available in Xaman, allowing you to use your own node for existing networks, or test with your own (test) net(s). These custom nodes can
             be used on the device used to sign in at the Xaman Developer Console.
           </p>
+          {passkeySession && !noPhone && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3 text-[13px] text-fg-2">
+              <span>You are signed in with a passkey: this page shows the custom nodes of the phone that confirmed that passkey. For another phone, Sign in with Xaman on it.</span>
+              <Button size="sm" loading={signingIn} onClick={() => void signInWithXaman()}>
+                Sign in with Xaman
+              </Button>
+            </div>
+          )}
           <Alert tone="info" className="mt-4">
             <b>
               After adding or removing custom nodes, synchronise the node list by opening the Xaman app, going to Settings, Advanced, Network settings &amp; tap the Sync. icon
@@ -191,6 +225,14 @@ export function XamanAppSettings() {
               <Skeleton className="h-5" />
               <Skeleton className="h-5 w-2/3" />
             </CardBody>
+          ) : noPhone ? (
+            <EmptyState icon={faMobileScreen} title="No phone for this session">
+              <p>Custom nodes belong to a phone with Xaman. Sign in with Xaman on that phone to see and manage its custom nodes.</p>
+              <Button variant="primary" className="mt-4" loading={signingIn} onClick={() => void signInWithXaman()}>
+                <img src="/theme/xumm-icon-white.svg" alt="" className="size-4" />
+                Sign in with Xaman
+              </Button>
+            </EmptyState>
           ) : chains.length === 0 ? (
             <EmptyState icon={faNetworkWired} title="No custom nodes">
               You can add a custom node with the form below.
@@ -232,56 +274,58 @@ export function XamanAppSettings() {
         </div>
       </Card>
 
-      <Card className="mt-5">
-        <CardHeader title="Add custom node" icon={faPlus} />
-        <CardBody>
-          <form onSubmit={submit} noValidate autoComplete="off" className="grid max-w-3xl gap-4 sm:grid-cols-2">
-            <Field label="Name" error={errors.name} className="sm:col-span-2">
-              <Input placeholder="My Cool Node" minLength={4} maxLength={25} value={name} invalid={!!errors.name} onChange={e => setName(e.target.value)} />
-            </Field>
-            <Field
-              label={
-                <span className="inline-flex items-center gap-2">
-                  Websocket endpoint {probing && <Spinner className="size-3 text-muted" />}
-                </span>
-              }
-              error={errors.websocketEndpoint}
-              hint={probing ? 'Asking the node for its network...' : undefined}
-              className="sm:col-span-2"
-            >
-              <Input
-                className="font-mono"
-                placeholder="ws://example.com"
-                value={endpoint}
-                invalid={!!errors.websocketEndpoint}
-                onChange={e => setEndpoint(e.target.value)}
-                onBlur={onEndpointBlur}
-                spellCheck={false}
-              />
-            </Field>
-            <Field label="Network ID" error={errors.chainId} hint={fromNode(info.chain_id) ? 'Reported by the node' : undefined}>
-              <Input
-                type="number"
-                min={0}
-                max={4294967295}
-                placeholder="1337"
-                value={chainId}
-                invalid={!!errors.chainId}
-                disabled={fromNode(info.chain_id)}
-                onChange={e => setChainId(e.target.value)}
-              />
-            </Field>
-            <Field label="Native asset code" error={errors.nativeAssetCode} hint={fromNode(info.native_asset) ? 'Reported by the node' : undefined}>
-              <Input className="font-mono" placeholder="ABC" value={asset} invalid={!!errors.nativeAssetCode} disabled={fromNode(info.native_asset)} onChange={e => setAsset(e.target.value)} />
-            </Field>
-            <div className="sm:col-span-2">
-              <Button type="submit" variant="primary" loading={submitting}>
-                Submit
-              </Button>
-            </div>
-          </form>
-        </CardBody>
-      </Card>
+      {loaded && !noPhone && (
+        <Card className="mt-5">
+          <CardHeader title="Add custom node" icon={faPlus} />
+          <CardBody>
+            <form onSubmit={submit} noValidate autoComplete="off" className="grid max-w-3xl gap-4 sm:grid-cols-2">
+              <Field label="Name" error={errors.name} className="sm:col-span-2">
+                <Input placeholder="My Cool Node" minLength={4} maxLength={25} value={name} invalid={!!errors.name} onChange={e => setName(e.target.value)} />
+              </Field>
+              <Field
+                label={
+                  <span className="inline-flex items-center gap-2">
+                    Websocket endpoint {probing && <Spinner className="size-3 text-muted" />}
+                  </span>
+                }
+                error={errors.websocketEndpoint}
+                hint={probing ? 'Asking the node for its network...' : undefined}
+                className="sm:col-span-2"
+              >
+                <Input
+                  className="font-mono"
+                  placeholder="ws://example.com"
+                  value={endpoint}
+                  invalid={!!errors.websocketEndpoint}
+                  onChange={e => setEndpoint(e.target.value)}
+                  onBlur={onEndpointBlur}
+                  spellCheck={false}
+                />
+              </Field>
+              <Field label="Network ID" error={errors.chainId} hint={fromNode(info.chain_id) ? 'Reported by the node' : undefined}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={4294967295}
+                  placeholder="1337"
+                  value={chainId}
+                  invalid={!!errors.chainId}
+                  disabled={fromNode(info.chain_id)}
+                  onChange={e => setChainId(e.target.value)}
+                />
+              </Field>
+              <Field label="Native asset code" error={errors.nativeAssetCode} hint={fromNode(info.native_asset) ? 'Reported by the node' : undefined}>
+                <Input className="font-mono" placeholder="ABC" value={asset} invalid={!!errors.nativeAssetCode} disabled={fromNode(info.native_asset)} onChange={e => setAsset(e.target.value)} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Button type="submit" variant="primary" loading={submitting}>
+                  Submit
+                </Button>
+              </div>
+            </form>
+          </CardBody>
+        </Card>
+      )}
     </Page>
   )
 }
