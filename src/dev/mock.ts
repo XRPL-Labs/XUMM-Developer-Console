@@ -233,16 +233,26 @@ const permissionSuggestions = (appId: string) =>
         ? { sample: 12, signIn: 12, types: [], destinations: [], flexibleDestinations: false }
         : { sample: 0, types: [], destinations: [], flexibleDestinations: false }
 // What a change of the lists allows more: a confirmation is needed for it. '' = nothing more.
-const permissionsWidened = (target: AppDetails | undefined, wished: { types?: unknown; destinations?: unknown }) => {
-  const more = (stored: string[], next: unknown, all: string, some: (added: string[]) => string) => {
+// The addresses for the API Secret, per application (the mock keeps them here: the application list does not have them).
+// localStorage.mockAddresses = 'old-api': an API without this list.
+const addressesKnown = () => localStorage.getItem('mockAddresses') !== 'old-api'
+const mockAddresses = new Map<string, string[]>()
+const NOW_SECONDS = () => Math.floor(Date.now() / 1000)
+
+// What a change does to the lists ('' = nothing): every change is confirmed
+const permissionsChanged = (target: AppDetails | undefined, wished: { types?: unknown; destinations?: unknown; addresses?: unknown }) => {
+  const change = (stored: string[], next: unknown, what: string) => {
     if (!Array.isArray(next)) return ''
-    if (next.length === 0) return stored.length > 0 ? all : ''
-    const added = stored.length === 0 ? [] : next.filter(v => !stored.includes(v))
-    return added.length > 0 ? some(added) : ''
+    const added = next.filter(v => !stored.includes(v))
+    const removed = stored.filter(v => !next.includes(v))
+    if (added.length + removed.length === 0) return ''
+    if (next.length === 0) return `allow every ${what}`
+    return `${what}: ${[...added.map(v => '+' + v), ...removed.map(v => '-' + v)].join(', ')}`
   }
   return [
-    more(listOf(target?.payload_tx_types), wished?.types, 'all transaction types', added => 'transaction types ' + added.join(', ')),
-    more(listOf(target?.payload_tx_destinations), wished?.destinations, 'all destinations', added => 'destinations ' + added.join(', ')),
+    change(listOf(target?.payload_tx_types), wished?.types, 'transaction types'),
+    change(listOf(target?.payload_tx_destinations), wished?.destinations, 'destinations'),
+    change(mockAddresses.get(target?.application_uuidv4 || '') || [], wished?.addresses, 'addresses for the API Secret'),
   ].filter(Boolean).join('; ')
 }
 
@@ -322,6 +332,21 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
       limits: { types: 100, destinations: 100 },
       networks: permissionNetworks(),
       suggestions: permissionSuggestions(app.application_uuidv4),
+      ...(addressesKnown()
+        ? {
+            addresses: {
+              list: mockAddresses.get(app.application_uuidv4) || [],
+              limit: 50,
+              seconds: 15,
+              backendOnly: app.payload_create_backend_only === 1 || app.payload_create_backend_only === 2,
+              // With a list: two refused addresses. Always: the addresses that used the API Secret
+              blocked: (mockAddresses.get(app.application_uuidv4) || []).length > 0
+                ? [{ address: '198.51.100.24', last: NOW_SECONDS() - 140 }, { address: '2001:db8:42:7::1c', last: NOW_SECONDS() - 3900 }].filter(b => !(mockAddresses.get(app.application_uuidv4) || []).includes(b.address))
+                : [],
+              used: [{ address: '203.0.113.7', last: NOW_SECONDS() - 35, listed: (mockAddresses.get(app.application_uuidv4) || []).includes('203.0.113.7') }, { address: '203.0.113.8', last: NOW_SECONDS() - 86400 * 2, listed: (mockAddresses.get(app.application_uuidv4) || []).includes('203.0.113.8') }],
+            },
+          }
+        : {}),
     }
   }
   if (path === 'platform/rails') return rails
@@ -339,7 +364,7 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
   // 'old-api': an API that does not know the actions with a value (the action is then done without a confirmation)
   if (path === 'console/confirm') {
     const session = localStorage.getItem('mockConfirm')
-    if (session === 'old-api' && ['add-co-owner', 'change-webhook', 'payload-permissions'].includes(body?.action)) throw fail('Unknown action', 400)
+    if (session === 'old-api' && ['add-co-owner', 'change-webhook', 'payload-permissions', 'backend-only-off'].includes(body?.action)) throw fail('Unknown action', 400)
     if (session !== 'xaman' && session !== 'passkey') return { needed: false }
     const target = apps.find(a => a.application_uuidv4 === body?.app)
     const name = target?.application_name || ''
@@ -357,11 +382,15 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
       if (url === '' || url === (target?.application_webhookurl || '')) return { needed: false }
       instruction = `Confirm: send the webhooks of the application "${name}" to ${new URL(url).host} (Xaman Developer Console)`
     }
-    // The lists of the sign request permissions: no confirmation when the lists only get stricter
+    // The lists of the permissions: no confirmation when the lists stay as they are
     if (body?.action === 'payload-permissions') {
-      const more = permissionsWidened(target, body?.value || {})
-      if (more === '') return { needed: false }
-      instruction = `Confirm: allow more sign requests for the application "${name}": ${more} (Xaman Developer Console)`
+      const change = permissionsChanged(target, body?.value || {})
+      if (change === '') return { needed: false }
+      instruction = `Confirm: change the permissions of the application "${name}". ${change} (Xaman Developer Console)`
+    }
+    if (body?.action === 'backend-only-off') {
+      if (target?.payload_create_backend_only === 3) return { needed: false }
+      instruction = `Confirm: turn off "Backend payload creation only" for the application "${name}". Sign requests can then be created without the API Secret (Xaman Developer Console)`
     }
     return { needed: true, session, confirm: { challenge: 'mock', identifier: 'confirm-mock', memo: 'AB', instruction, seconds: 300 } }
   }
@@ -383,13 +412,15 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
     }
     if (method === 'PATCH' && typeof body?.payloadPermissions === 'object' && body.payloadPermissions !== null) {
       if (!app || app.application_auth0_owner !== account) throw fail('Update app: application not found, not yours, or disabled')
-      const { types, destinations } = body.payloadPermissions as { types?: string[]; destinations?: string[] }
+      const { types, destinations, addresses } = body.payloadPermissions as { types?: string[]; destinations?: string[]; addresses?: string[] }
+      if (addresses && !addressesKnown()) throw fail('Update app: the list of addresses is not available')
+      if (addresses) mockAddresses.set(app.application_uuidv4, [...new Set(addresses.map(a => a.trim().toLowerCase().replace(/\/(32|128)$/, '')))].sort())
       const known = permissionNetworks().flatMap(n => n.types)
       const unknown = (types || []).find(t => !known.includes(t))
       if (unknown) throw fail('Update app: unknown transaction type: ' + unknown)
       if (types) app.payload_tx_types = [...new Set(types)].sort().join(',')
       if (destinations) app.payload_tx_destinations = [...new Set(destinations)].join(',')
-      return { updated: true, uuidv4: app.application_uuidv4, credentials: { secret: null }, permissions: { types: listOf(app.payload_tx_types), destinations: listOf(app.payload_tx_destinations) } }
+      return { updated: true, uuidv4: app.application_uuidv4, credentials: { secret: null }, permissions: { types: listOf(app.payload_tx_types), destinations: listOf(app.payload_tx_destinations), ...(addressesKnown() ? { addresses: mockAddresses.get(app.application_uuidv4) || [] } : {}) } }
     }
     if (method === 'DELETE' && body?.removeApp) {
       apps.splice(apps.indexOf(app!), 1)

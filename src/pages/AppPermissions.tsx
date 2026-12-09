@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { errorRef } from '../lib/api'
 import { confirmInXaman, refusalOf } from '../lib/confirm'
 import { withKyc } from '../lib/kyc'
-import { cachedPermissionInfo, destinationsOf, fetchPermissionInfo, savePermissions, typesOf, type PermissionInfo, type PermissionLists } from '../lib/permissions'
+import { cachedPermissionInfo, destinationsOf, fetchPermissionInfo, rememberAddresses, savePermissions, typesOf, type PermissionInfo, type PermissionLists } from '../lib/permissions'
 import { useSelectedApp } from '../lib/routes'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { SharedAccessAlert } from './shared'
+import { ApiAddresses } from './permissions/ApiAddresses'
 import { AuthorisedAccounts } from './permissions/AuthorisedAccounts'
 import { Destinations } from './permissions/Destinations'
 import { TransactionTypes } from './permissions/TransactionTypes'
@@ -16,6 +17,7 @@ import { faRotate, faUsers } from '../components/icons'
 /**
  * The permissions of an application (the owner only):
  * - the transaction types it can request, and the destinations of its sign requests (lib/permissions.ts)
+ * - the addresses that can use its API Key + API Secret
  * - the accounts that can manage it in the console
  */
 export function AppPermissions() {
@@ -62,14 +64,20 @@ export function AppPermissions() {
   const catalog = info && info !== 'none' ? info : null
   const available = known && info !== 'none'
 
-  // Saves one list. To allow more (a type or a destination more, or an empty list) is confirmed in Xaman: the API
-  // decides, from the wished lists.
+  // The addresses for the API Secret. undefined: an API without this list (the card is not shown)
+  const addressInfo = catalog?.addresses
+
+  // Saves one list. A change is confirmed in Xaman: the API decides, from the wished lists.
   const save = async (lists: Partial<PermissionLists>, what: string): Promise<boolean> => {
     let done = false
     try {
       // A change of the application: the account needs a KYC
       await withKyc('payload-permissions', async () => {
-        const wished: PermissionLists = { types: lists.types ?? savedTypes ?? [], destinations: lists.destinations ?? savedDestinations ?? [] }
+        const wished: PermissionLists = {
+          types: lists.types ?? savedTypes ?? [],
+          destinations: lists.destinations ?? savedDestinations ?? [],
+          ...(addressInfo ? { addresses: lists.addresses ?? addressInfo.list } : {}),
+        }
         const confirm = await confirmInXaman('payload-permissions', `Change the allowed ${what} of ${app.name}`, appId, wished)
         if (confirm === null) return
         const stored = await savePermissions(appId, lists, confirm)
@@ -77,6 +85,13 @@ export function AppPermissions() {
           ...(stored.types ? { payload_tx_types: stored.types.join(',') } : {}),
           ...(stored.destinations ? { payload_tx_destinations: stored.destinations.join(',') } : {}),
         })
+        if (stored.addresses) {
+          // The stored list (the API gives an entry its one form), and a new look at the refused / used addresses
+          const list = stored.addresses
+          rememberAddresses(appId, list)
+          setInfo(now => (now && now !== 'none' && now.addresses ? { ...now, addresses: { ...now.addresses, list } } : now))
+          setAttempt(n => n + 1)
+        }
         toast.success(`Allowed ${what} saved`)
         done = true
       })
@@ -126,6 +141,16 @@ export function AppPermissions() {
               saved={savedDestinations}
               info={catalog}
               onSave={destinations => save({ destinations }, 'destinations')}
+              className="mb-6"
+            />
+          )}
+
+          {available && addressInfo && (
+            <ApiAddresses
+              key={appId + ':addresses:' + addressInfo.list.join(',')}
+              appId={appId}
+              info={addressInfo}
+              onSave={addresses => save({ addresses }, 'API Secret addresses')}
               className="mb-6"
             />
           )}

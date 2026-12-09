@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { api, errorRef } from '../lib/api'
 import { confirmInXaman, refusalOf } from '../lib/confirm'
 import { withKyc } from '../lib/kyc'
-import { destinationsOf, fetchPermissionInfo, typesOf } from '../lib/permissions'
+import { cachedPermissionInfo, destinationsOf, fetchPermissionInfo, typesOf } from '../lib/permissions'
 import { appPath, useSelectedApp } from '../lib/routes'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -39,12 +39,23 @@ export function AppSettings() {
   const navigate = useNavigate()
   const [newSecret, setNewSecret] = useState('')
   const [savingBackendOnly, setSavingBackendOnly] = useState(false)
+  // The addresses that can use the API Secret (undefined: not known yet, or an API without this list)
+  const [allowedAddresses, setAllowedAddresses] = useState<string[] | undefined>(undefined)
 
   // The owner can go to the Permissions page from here: its data (the types per network, the suggestions) is asked
   // ahead, so that page is ready when it opens. Only when the API knows the setting.
   const ownedAppId = app && isOwner && app.details.payload_tx_types !== undefined ? app.details.application_uuidv4 : ''
   useEffect(() => {
-    if (ownedAppId) void fetchPermissionInfo(ownedAppId).catch(() => {})
+    let current = true
+    setAllowedAddresses(ownedAppId ? cachedPermissionInfo(ownedAppId)?.addresses?.list : undefined)
+    if (ownedAppId) {
+      void fetchPermissionInfo(ownedAppId)
+        .then(info => current && setAllowedAddresses(info?.addresses?.list))
+        .catch(() => {})
+    }
+    return () => {
+      current = false
+    }
   }, [ownedAppId])
 
   if (!app) return null
@@ -67,7 +78,10 @@ export function AppSettings() {
     try {
       // A change of the application: the account needs a KYC
       await withKyc('backend-only', async () => {
-        await api('PATCH', 'console/app/' + appId, { backendOnly: on })
+        // To turn it off is a dangerous action: confirmed in Xaman (null: cancelled). To turn it on needs none.
+        const confirm = on ? undefined : await confirmInXaman('backend-only-off', 'Turn off Backend payload creation only for ' + app.name, appId)
+        if (confirm === null) return
+        await api('PATCH', 'console/app/' + appId, { backendOnly: on, ...(confirm ? { confirm } : {}) })
         patchAppDetails(appId, { payload_create_backend_only: on ? 1 : 3 })
         toast.success(on ? 'Backend payload creation only: on' : 'Backend payload creation only: off')
       })
@@ -192,6 +206,11 @@ export function AppSettings() {
           {allowedDestinations !== undefined && (
             <Row label="Allowed destinations" hint="For sign requests with a Destination.">
               <AllowedList values={allowedDestinations} max={6} empty={<Badge>All destinations</Badge>} onEdit={editPermissions} />
+            </Row>
+          )}
+          {allowedAddresses !== undefined && (
+            <Row label="API Secret addresses" hint="Calls with the API Secret from another address are refused.">
+              <AllowedList values={allowedAddresses} max={6} empty={<Badge>All addresses</Badge>} onEdit={editPermissions} />
             </Row>
           )}
         </div>

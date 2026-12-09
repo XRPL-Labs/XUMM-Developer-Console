@@ -1,6 +1,8 @@
 /**
  * A list of accounts (r-addresses): a text field with one label per account. An account is added with Enter, a comma,
  * Tab, or a paste of one or more accounts.
+ * With `validate` the list has another kind of entry (for example IP addresses): `invalid` is the message for an
+ * entry that is refused, `unit` the word for the entries.
  */
 import { useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { isValidClassicAddress } from 'ripple-address-codec'
@@ -15,6 +17,9 @@ export function AccountInput({
   placeholder,
   max,
   disabled,
+  validate = isValidClassicAddress,
+  invalid = { title: 'Invalid r-address entered', hint: 'Check for typos, white space, etc. Addresses are case sensitive.' },
+  unit = 'accounts',
 }: {
   value: string[]
   onChange: (accounts: string[]) => void
@@ -24,6 +29,9 @@ export function AccountInput({
   // The most accounts the list can have
   max?: number
   disabled?: boolean
+  validate?: (entry: string) => boolean
+  invalid?: { title: string; hint: string }
+  unit?: string
 }) {
   const [text, setText] = useState('')
   const [focused, setFocused] = useState(false)
@@ -42,19 +50,19 @@ export function AccountInput({
 
     const next = [...value]
     for (const account of accounts) {
-      if (!isValidClassicAddress(account)) {
+      if (!validate(account)) {
         toast.error(
-          'Invalid r-address entered',
+          invalid.title,
           <>
             <q>
               <Code>{account}</Code>
             </q>
             <br />
-            Check for typos, white space, etc. Addresses are case sensitive.
+            {invalid.hint}
           </>,
         )
       } else if (max !== undefined && !next.includes(account) && next.length >= max) {
-        toast.error(`At most ${max} accounts`)
+        toast.error(`At most ${max} ${unit}`)
         break
       } else if (!next.includes(account)) {
         next.push(account)
