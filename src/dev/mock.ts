@@ -252,7 +252,7 @@ const permissionsChanged = (target: AppDetails | undefined, wished: { types?: un
   return [
     change(listOf(target?.payload_tx_types), wished?.types, 'transaction types'),
     change(listOf(target?.payload_tx_destinations), wished?.destinations, 'destinations'),
-    change(mockAddresses.get(target?.application_uuidv4 || '') || [], wished?.addresses, 'addresses for the API Secret'),
+    change(mockAddresses.get(target?.application_uuidv4 || '') || [], wished?.addresses, 'backend API IP addresses'),
   ].filter(Boolean).join('; ')
 }
 
@@ -337,7 +337,7 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
             addresses: {
               list: mockAddresses.get(app.application_uuidv4) || [],
               limit: 50,
-              seconds: 15,
+              seconds: 0,
               backendOnly: app.payload_create_backend_only === 1 || app.payload_create_backend_only === 2,
               // With a list: two refused addresses. Always: the addresses that used the API Secret
               blocked: (mockAddresses.get(app.application_uuidv4) || []).length > 0

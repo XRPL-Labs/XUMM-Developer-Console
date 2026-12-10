@@ -150,7 +150,7 @@ export function AppPermissions() {
               key={appId + ':addresses:' + addressInfo.list.join(',')}
               appId={appId}
               info={addressInfo}
-              onSave={addresses => save({ addresses }, 'API Secret addresses')}
+              onSave={addresses => save({ addresses }, 'Backend API IP addresses')}
               className="mb-6"
             />
           )}
