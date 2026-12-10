@@ -209,7 +209,7 @@ export function AppSettings() {
             </Row>
           )}
           {allowedAddresses !== undefined && (
-            <Row label="API Secret addresses" hint="Calls with the API Secret from another address are refused.">
+            <Row label="Backend API - IP Restrictions" hint="Calls with the API Secret from another address are refused.">
               <AllowedList values={allowedAddresses} max={6} empty={<Badge>All addresses</Badge>} onEdit={editPermissions} />
             </Row>
           )}

@@ -1,6 +1,6 @@
 /**
  * The addresses that can use the API Key + API Secret of the application: IPv4 / IPv6 addresses and blocks.
- * An empty list: every address. A call from another address gets the answer of a wrong API Secret.
+ * An empty list: every address. A call from another address is refused, with an answer that names the address.
  * The card shows the last addresses that were refused (with the valid secret) and that used the secret, so the
  * developer can add the addresses of the own backend with one click.
  */
@@ -93,7 +93,7 @@ export function ApiAddresses({
   return (
     <Card className={className}>
       <CardHeader
-        title="API Secret addresses"
+        title="Backend API - IP Restrictions"
         icon={faNetworkWired}
         description="Calls with your API Key and API Secret are only accepted from these addresses. An empty list: every address is accepted."
       />
@@ -148,7 +148,8 @@ export function ApiAddresses({
         )}
 
         <p className="mt-3 text-xs text-muted">
-          A call from another address gets the same answer as a wrong API Secret (<Code>813</Code>). A change is active within {info.seconds} seconds.
+          A call from another address is refused (<Code>403</Code>, code <Code>817</Code>): the answer names the address. A change is active{' '}
+          {info.seconds > 0 ? `within ${info.seconds} seconds` : 'immediately'}.
           {!info.backendOnly && (
             <>
               {' '}

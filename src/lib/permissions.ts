@@ -42,7 +42,7 @@ export type PermissionSuggestions = {
 export type AddressInfo = {
   list: string[]
   limit: number
-  // A change is active after at most this time
+  // A change is active after at most this time (0: immediately)
   seconds: number
   // Is 'Backend payload creation only' on? Without it a sign request can still come from a browser (JWT)
   backendOnly: boolean
@@ -131,7 +131,7 @@ const loadPermissionInfo = async (appId: string): Promise<PermissionInfo | null>
           addresses: {
             list: strings(data.addresses.list),
             limit: Number(data.addresses.limit) || 50,
-            seconds: Number(data.addresses.seconds) || 15,
+            seconds: Number(data.addresses.seconds) || 0,
             backendOnly: !!data.addresses.backendOnly,
             blocked: seen(data.addresses.blocked),
             used: seen(data.addresses.used),
