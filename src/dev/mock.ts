@@ -302,11 +302,14 @@ const kycGate = () => {
 /*
  * Can the site of the xApp be shown in a frame? By the URL of the xApp: with 'ok', 'csp' or 'slow' in it (allowed,
  * refused by a policy, no answer), else refused with X-Frame-Options. localStorage.mockFraming = 'old-api': an API
- * without the check.
+ * without the check; 'live-framed': the live xApp (a fixed URL) is shown in a frame and refused.
  */
 const framingOf = (app: AppDetails): { xapp_url_framing?: XappUrlFraming } => {
   const url = String(app.application_xapp_url || '')
   if (url === '' || localStorage.getItem('mockFraming') === 'old-api') return {}
+  if (!String(app.application_xapp_identifier).startsWith('sandbox.') && localStorage.getItem('mockFraming') === 'live-framed') {
+    return { xapp_url_framing: { state: 'blocked', reason: 'frame-ancestors', value: "frame-ancestors 'none'", direct: false } }
+  }
   if (!String(app.application_xapp_identifier).startsWith('sandbox.')) return { xapp_url_framing: { state: 'ok', reason: null, value: null, direct: true } }
   if (/ok/.test(url)) return { xapp_url_framing: { state: 'ok', reason: null, value: null, direct: false } }
   if (/slow/.test(url)) return { xapp_url_framing: { state: 'unknown', reason: null, value: null, direct: false } }

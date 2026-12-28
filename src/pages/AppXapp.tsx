@@ -97,7 +97,7 @@ function Activate({ appId }: { appId: string }) {
 }
 
 /* The site of the xApp does not allow that it is shown in a frame */
-function FramingNotice({ framing }: { framing?: XappUrlFraming }) {
+function FramingNotice({ framing, fixed }: { framing?: XappUrlFraming; fixed?: boolean }) {
   if (!framing || framing.direct) return null
 
   if (framing.state === 'unknown') {
@@ -109,8 +109,9 @@ function FramingNotice({ framing }: { framing?: XappUrlFraming }) {
   const header = framing.reason === 'x-frame-options' ? 'X-Frame-Options' : 'Content-Security-Policy'
 
   return (
-    <Alert tone="warning" title="Your site does not allow Xaman to show this xApp" className="mt-3">
+    <Alert tone="warning" title={fixed ? 'Your live xApp does not load in Xaman' : 'Your site does not allow Xaman to show this xApp'} className="mt-3">
       <p>
+        {fixed && <>This xApp is live on this fixed URL, so this is what users get now. </>}
         Xaman shows this xApp in a frame on xaman.app. Your site refuses that with this header:{' '}
         <Code>
           {header}: {framing.value}
@@ -273,7 +274,7 @@ function Details({ app, appId, framing, onFraming }: { app: App; appId: string; 
           ) : (
             '-'
           )}
-          <FramingNotice framing={framing} />
+          <FramingNotice framing={framing} fixed={!sandbox} />
         </Row>
 
         <Row label="Xaman Loader Screen">
