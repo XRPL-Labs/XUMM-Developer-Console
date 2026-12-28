@@ -3,7 +3,7 @@
  * A signed in user, three applications and their records, kept in memory. Not part of a production build.
  */
 import { setApiMock } from '../lib/api'
-import type { AppDetails, User } from '../lib/store'
+import type { AppDetails, User, XappUrlFraming } from '../lib/store'
 
 const account = 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh'
 
@@ -299,6 +299,24 @@ const kycGate = () => {
   throw fail('KYC is needed for this account before an application can be created or changed', 403, 644)
 }
 
+/*
+ * Can the site of the xApp be shown in a frame? By the URL of the xApp: with 'ok', 'csp' or 'slow' in it (allowed,
+ * refused by a policy, no answer), else refused with X-Frame-Options. localStorage.mockFraming = 'old-api': an API
+ * without the check; 'live-framed': the live xApp (a fixed URL) is shown in a frame and refused.
+ */
+const framingOf = (app: AppDetails): { xapp_url_framing?: XappUrlFraming } => {
+  const url = String(app.application_xapp_url || '')
+  if (url === '' || localStorage.getItem('mockFraming') === 'old-api') return {}
+  if (!String(app.application_xapp_identifier).startsWith('sandbox.') && localStorage.getItem('mockFraming') === 'live-framed') {
+    return { xapp_url_framing: { state: 'blocked', reason: 'frame-ancestors', value: "frame-ancestors 'none'", direct: false } }
+  }
+  if (!String(app.application_xapp_identifier).startsWith('sandbox.')) return { xapp_url_framing: { state: 'ok', reason: null, value: null, direct: true } }
+  if (/ok/.test(url)) return { xapp_url_framing: { state: 'ok', reason: null, value: null, direct: false } }
+  if (/slow/.test(url)) return { xapp_url_framing: { state: 'unknown', reason: null, value: null, direct: false } }
+  if (/csp/.test(url)) return { xapp_url_framing: { state: 'blocked', reason: 'frame-ancestors', value: "frame-ancestors 'self'", direct: false } }
+  return { xapp_url_framing: { state: 'blocked', reason: 'x-frame-options', value: 'SAMEORIGIN', direct: false } }
+}
+
 async function handler(method: string, endpoint: string, body: any): Promise<unknown> {
   await wait()
   console.log('[mock api]', method, endpoint, body ?? '')
@@ -523,9 +541,9 @@ async function handler(method: string, endpoint: string, body: any): Promise<unk
           ...(typeof body.sandboxUuids === 'string' ? { application_xapp_debug_devices_uuids: body.sandboxUuids.toUpperCase() } : {}),
           ...(typeof body.xAppDestinationUrl === 'string' ? { application_xapp_url: body.xAppDestinationUrl } : {}),
         })
-        return { uuid: body.devUuid, application_xapp_url: body.xAppDestinationUrl }
+        return { uuid: body.devUuid, application_xapp_url: body.xAppDestinationUrl, ...framingOf(app) }
       case 'stats':
-        return { d1: { c: 1284, u: 311 }, d30: { c: 40211, u: 6120 }, all_time: { c: 512004 } }
+        return { d1: { c: 1284, u: 311 }, d30: { c: 40211, u: 6120 }, all_time: { c: 512004 }, ...framingOf(app) }
       case 'xapp-events':
         pendingEvents[id] ??= 7
         if (method === 'DELETE') {

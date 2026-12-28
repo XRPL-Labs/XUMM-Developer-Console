@@ -37,6 +37,16 @@ export type AppDetails = {
   [key: string]: unknown
 }
 
+// Can the site of the xApp be shown in a frame? `direct`: this xApp is not shown in a frame.
+// Not there: no URL, or the API does not know the check (yet)
+export type XappUrlFraming = {
+  state: 'ok' | 'blocked' | 'unknown'
+  reason?: 'x-frame-options' | 'frame-ancestors' | null
+  // The value of the header that refuses the frame
+  value?: string | null
+  direct?: boolean
+}
+
 export type App = {
   name: string
   icon: string

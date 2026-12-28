@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errorRef } from '../lib/api'
 import { refusalOf } from '../lib/confirm'
 import { bufferJsonToHex, hexToUuid, onlyHex } from '../lib/format'
 import { withKyc } from '../lib/kyc'
 import { useSelectedApp } from '../lib/routes'
-import { useStore, type App } from '../lib/store'
+import { useStore, type App, type XappUrlFraming } from '../lib/store'
 import { toast } from '../lib/toast'
 import { isUrl, uuidv4LinesRe, uuidv4Re } from '../lib/validate'
 import { Alert, Button, Card, CardBody, CardHeader, Code, Confirm, ExtLink, Field, Input, Page, PageHeader, Row, Skeleton, Stat, Textarea, Toggle } from '../components/ui'
@@ -12,6 +12,9 @@ import { Icon, faChartPie, faCircleCheck, faCircleMinus, faLink, faMobileScreen,
 
 const supportTicket = 'https://xumm.app/detect/xapp:xumm.support-md'
 const requirements = 'https://docs.xumm.dev/environments/xapps-dapps/requirements#public-listed-xapps'
+
+// The pages that show an xApp in a frame: the current app, and older versions and links
+const frameAncestors = 'https://xaman.app https://xumm.app'
 
 type Rail = { color?: string; name?: string; chain_id?: number }
 type Stats = { d1: { c: number; u: number }; d30: { c: number; u: number }; all_time: { c: number } }
@@ -93,8 +96,39 @@ function Activate({ appId }: { appId: string }) {
   )
 }
 
+/* The site of the xApp does not allow that it is shown in a frame */
+function FramingNotice({ framing, fixed }: { framing?: XappUrlFraming; fixed?: boolean }) {
+  if (!framing || framing.direct) return null
+
+  if (framing.state === 'unknown') {
+    return <p className="mt-2 text-xs text-muted">We could not check if this URL can be shown in Xaman: the site did not give a valid answer in time.</p>
+  }
+
+  if (framing.state !== 'blocked') return null
+
+  const header = framing.reason === 'x-frame-options' ? 'X-Frame-Options' : 'Content-Security-Policy'
+
+  return (
+    <Alert tone="warning" title={fixed ? 'Your live xApp does not load in Xaman' : 'Your site does not allow Xaman to show this xApp'} className="mt-3">
+      <p>
+        {fixed && <>This xApp is live on this fixed URL, so this is what users get now. </>}
+        Xaman shows this xApp in a frame on xaman.app. Your site refuses that with this header:{' '}
+        <Code>
+          {header}: {framing.value}
+        </Code>
+      </p>
+      <p className="mt-2">Users get an error page (Android) or an empty page (iPhone) instead of your xApp.</p>
+      <p className="mt-2">
+        <b>To fix this:</b> {framing.reason === 'x-frame-options' ? <>remove the <Code>X-Frame-Options</Code> header, and send this header instead:</> : <>allow these addresses in the header:</>}{' '}
+        <Code>Content-Security-Policy: frame-ancestors {frameAncestors}</Code>
+      </p>
+      <p className="mt-2">After a change on your site, it can take 10 minutes before this message goes away.</p>
+    </Alert>
+  )
+}
+
 /* The settings of the xApp */
-function Details({ app, appId }: { app: App; appId: string }) {
+function Details({ app, appId, framing, onFraming }: { app: App; appId: string; framing?: XappUrlFraming; onFraming: (framing?: XappUrlFraming) => void }) {
   const patchAppDetails = useStore(s => s.patchAppDetails)
   const fetchApps = useStore(s => s.fetchApps)
   const d = app.details
@@ -161,7 +195,8 @@ function Details({ app, appId }: { app: App; appId: string }) {
     try {
       // A change of the application: the account needs a KYC (false: cancelled)
       const saved = await withKyc('xapp-settings', async () => {
-        await api('POST', 'console/xapp/' + appId + '/debug', values)
+        const response = await api('POST', 'console/xapp/' + appId + '/debug', values)
+        onFraming(response?.xapp_url_framing)
 
         setStoredDebugId(onlyHex(devUuid))
         if (sandbox) {
@@ -239,6 +274,7 @@ function Details({ app, appId }: { app: App; appId: string }) {
           ) : (
             '-'
           )}
+          <FramingNotice framing={framing} fixed={!sandbox} />
         </Row>
 
         <Row label="Xaman Loader Screen">
@@ -585,12 +621,18 @@ function BigQueryCard({ appId }: { appId: string }) {
 export function AppXapp() {
   const { app, appId } = useSelectedApp()
   const [stats, setStats] = useState<Partial<Stats>>({})
+  const [framing, setFraming] = useState<{ appId: string; value?: XappUrlFraming }>()
+  // A save gives a newer result than a fetch that started before it
+  const saves = useRef(0)
 
   const enabled = !!app?.details.application_xapp_identifier
 
   const fetchStats = async () => {
+    const savesAtStart = saves.current
     try {
-      setStats((await api('GET', 'console/xapp/' + appId + '/stats')) || {})
+      const response = (await api('GET', 'console/xapp/' + appId + '/stats')) || {}
+      setStats(response)
+      if (saves.current === savesAtStart) setFraming({ appId, value: response.xapp_url_framing })
     } catch (e) {
       toast.error('Error fetching xApp Stats' + errorRef(e))
     }
@@ -619,7 +661,15 @@ export function AppXapp() {
             This application is xApp enabled: you can load your WebApp in Xaman and use xApp related <ExtLink href="https://docs.xumm.dev/environments/xapps-dapps">features</ExtLink>{' '}
             🎉
           </Alert>
-          <Details app={app} appId={appId} />
+          <Details
+            app={app}
+            appId={appId}
+            framing={framing?.appId === appId ? framing.value : undefined}
+            onFraming={value => {
+              saves.current++
+              setFraming({ appId, value })
+            }}
+          />
           <StatsCard appId={appId} stats={stats} reload={fetchStats} />
           {hasStats(stats) && <BigQueryCard appId={appId} />}
         </div>
